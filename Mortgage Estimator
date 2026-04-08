@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mortgage Estimator - SoCal Professional</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        .input-group label { font-size: 0.7rem; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 2px; display: block; }
+        .fee-input { width: 100%; background: #f8fafc; border: 1px solid #e2e8f0; padding: 6px 10px; border-radius: 8px; font-size: 0.9rem; outline: none; transition: all 0.2s; }
+        .fee-input:focus { border-color: #46e5af; background: #fff; box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.1); }
+        @media print { .no-print { display: none !important; } #report-content { width: 100%; zoom: 0.8; } }
+    </style>
+</head>
+<body class="bg-slate-50 p-4 md:p-8 font-sans text-slate-900">
+<div id="report-content" class="max-w-7xl mx-auto">
+    <div class="bg-[#001f3f] rounded-3xl p-8 mb-8 text-white shadow-2xl flex flex-col md:flex-row justify-between items-center gap-6">
+        <div>
+            <h1 class="text-3xl font-black uppercase tracking-tighter text-white">Mortgage Estimator</h1>
+            <p class="text-slate-300 font-medium italic">Mortgage Estimator 32426 | SoCal Fee Standards</p>
+            <div class="no-print mt-4 flex gap-2">
+                <button onclick="saveToFile()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold py-1.5 px-4 rounded-full transition-all border border-indigo-400">SAVE PROGRESS</button>
+                <button onclick="document.getElementById('fileInput').click()" class="bg-slate-700 hover:bg-slate-600 text-white text-[10px] font-bold py-1.5 px-4 rounded-full transition-all border border-slate-500">LOAD FILE</button>
+                <input type="file" id="fileInput" class="hidden" accept=".json" onchange="loadFromFile(event)">
+            </div>
+        </div>
+        <div class="text-center">
+            <p class="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Estimated Cash to Close</p>
+            <h2 id="totalCashRequired" class="text-5xl font-black tracking-tight text-emerald-400">$0</h2>
+            <button onclick="downloadPDF()" class="no-print mt-4 bg-white/10 hover:bg-white/20 text-white text-xs font-bold py-2 px-6 rounded-full transition-all border border-white/20">Download PDF Report</button>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div class="lg:col-span-5 space-y-6">
+            <section class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                <h3 class="font-bold text-lg mb-4 text-[#001f3f]">1. Loan Basics</h3>
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="input-group col-span-2"><label>Client Name</label><input type="text" id="clientName" placeholder="Enter Client Name" class="fee-input font-bold text-indigo-600"></div>
+                    <div class="input-group col-span-2"><label>Home Price</label><input type="number" id="homePrice" value="400000" oninput="handleHomePriceChange()" class="fee-input font-bold text-lg"></div>
+                    <div class="input-group col-span-2">
+                        <div class="flex justify-between items-end mb-1">
+                            <label>Down Payment</label>
+                            <div class="flex bg-slate-100 rounded-lg p-1 text-[10px] font-bold no-print">
+                                <button id="btnDownDollar" onclick="toggleDownType('dollar')" class="px-2 py-0.5 rounded">USD $</button>
+                                <button id="btnDownPercent" onclick="toggleDownType('percent')" class="px-2 py-0.5 rounded bg-white shadow-sm">PERCENT %</button>
+                            </div>
+                        </div>
+                        <input type="number" id="downPaymentValue" value="3.5" oninput="calculate(true)" class="fee-input font-bold">
+                    </div>
+                    <div class="input-group"><label>Base Interest Rate %</label><input type="number" id="interestRate" value="6.500" step="0.001" oninput="calculate()" class="fee-input"></div>
+                    <div class="input-group"><label>Loan Term (Years)</label><input type="number" id="loanTermYears" value="30" oninput="calculate()" class="fee-input font-bold"></div>
+                    <div class="input-group"><label>Discount Points (%)</label><input type="number" id="discountPoints" value="0" step="0.125" oninput="calculate()" class="fee-input font-bold text-indigo-600"></div>
+                    <div class="input-group">
+                        <label>Loan Type</label>
+                        <select id="loanType" onchange="updateLoanTypeDefaults()" class="fee-input">
+                            <option value="conventional">Conventional</option>
+                            <option value="fha" selected>FHA</option>
+                            <option value="va">VA</option>
+                        </select>
+                    </div>
+                </div>
+            </section>
+
+            <section id="loanSummarySection" class="bg-indigo-900 p-6 rounded-2xl shadow-lg text-white">
+                <h3 class="text-xs font-bold uppercase tracking-widest text-indigo-300 mb-4">Total Financing Calculation</h3>
+                <div class="space-y-3">
+                    <div class="flex justify-between text-sm"><span>Base Loan Amount:</span><span id="sumBaseLoan">$0</span></div>
+                    <div class="flex justify-between text-sm items-center">
+                        <div class="flex flex-col">
+                            <span id="sumFeeName">Financed Fee</span>
+                            <div class="flex items-center gap-2 mt-1">
+                                <input type="number" id="govFeePercent" value="1.75" step="0.01" oninput="calculate(true)" class="w-16 bg-white/10 border border-white/20 rounded px-1 text-xs text-white">
+                                <span class="text-[10px] text-indigo-300">%</span>
+                            </div>
+                        </div>
+                        <span id="sumFeeDollar" class="font-bold">+$0</span>
+                    </div>
+                    <div class="border-t border-indigo-700 pt-3 flex justify-between">
+                        <span class="font-bold text-emerald-400">Total Financed Amount:</span>
+                        <span id="sumTotalLoan" class="font-black text-emerald-400">$0</span>
+                    </div>
+                </div>
+            </section>
+
+            <section class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                <h3 class="font-bold text-lg mb-4 text-orange-600">Taxes & Insurance</h3>
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="input-group"><label>Annual Prop. Tax %</label><input type="number" id="taxRatePercent" value="1.20" step="0.01" oninput="updateTaxFromPercent()" class="fee-input"></div>
+                    <div class="input-group"><label>Annual Prop. Tax $</label><input type="number" id="taxDollar" value="4800" oninput="updateTaxFromDollar()" class="fee-input"></div>
+                    <div class="input-group"><label>Hazard Ins. %</label><input type="number" id="insRatePercent" value="0.35" step="0.01" oninput="updateInsFromPercent()" class="fee-input"></div>
+                    <div class="input-group"><label>Hazard Ins. $ (Annual)</label><input type="number" id="annualIns" value="1400" oninput="updateInsFromDollar()" class="fee-input"></div>
+                </div>
+            </section>
+
+            <section class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                <h3 class="font-bold text-lg mb-4 text-indigo-600">Lender Fees</h3>
+                <div class="grid grid-cols-2 gap-x-4 gap-y-3">
+                    <div class="input-group"><label>Underwriting</label><input type="number" id="feeUnderwriting" value="1049" oninput="calculate()" class="fee-input"></div>
+                    <div class="input-group"><label>Appraisal</label><input type="number" id="feeAppraisal" value="700" oninput="calculate()" class="fee-input"></div>
+                    <div class="input-group"><label>Credit Report</label><input type="number" id="feeCredit" value="240" oninput="calculate()" class="fee-input"></div>
+                    <div class="input-group"><label>Processing</label><input type="number" id="feeProcessing" value="995" oninput="calculate()" class="fee-input"></div>
+                    <div class="input-group col-span-2"><label>Document Fee</label><input type="number" id="feeDoc" value="195" oninput="calculate()" class="fee-input"></div>
+                </div>
+            </section>
+
+            <section class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                <h3 class="font-bold text-lg mb-4 text-slate-700">Title & Other Fees</h3>
+                <div class="grid grid-cols-2 gap-x-4 gap-y-3">
+                    <div class="input-group"><label>Title Policy</label><input type="number" id="feeTitlePolicy" value="1200" oninput="calculate()" class="fee-input"></div>
+                    <div class="input-group">
+                        <label>Escrow Fee (Buyer 50% Portion)</label>
+                        <input type="number" id="feeEscrowBase" value="0" oninput="calculate()" class="fee-input bg-indigo-50 border-indigo-200 font-bold" readonly>
+                    </div>
+                    <div class="input-group"><label>Notary Fee</label><input type="number" id="feeSignUp" value="250" oninput="calculate()" class="fee-input"></div>
+                    <div class="input-group"><label>Tax Service</label><input type="number" id="feeTaxService" value="95" oninput="calculate()" class="fee-input"></div>
+                    <div class="input-group"><label>Flood Cert</label><input type="number" id="feeFlood" value="15" oninput="calculate()" class="fee-input"></div>
+                    <div class="input-group"><label>Endorsement</label><input type="number" id="feeEndorse" value="100" oninput="calculate()" class="fee-input"></div>
+                    <div class="input-group"><label>Sub Escrow</label><input type="number" id="feeSubEscrow" value="250" oninput="calculate()" class="fee-input"></div>
+                    <div class="input-group"><label>Recording Fee</label><input type="number" id="feeRecording" value="369" oninput="calculate()" class="fee-input"></div>
+                </div>
+                <div class="mt-4 pt-4 border-t border-slate-100 space-y-3">
+                    <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Additional Closing Fees</p>
+                    <div class="grid grid-cols-2 gap-x-4"><input type="text" placeholder="Fee Name" class="fee-input text-[11px]"><input type="number" oninput="calculate()" class="fee-input custom-fee font-bold"></div>
+                    <div class="grid grid-cols-2 gap-x-4"><input type="text" placeholder="Fee Name" class="fee-input text-[11px]"><input type="number" oninput="calculate()" class="fee-input custom-fee font-bold"></div>
+                    <div class="grid grid-cols-2 gap-x-4"><input type="text" placeholder="Fee Name" class="fee-input text-[11px]"><input type="number" oninput="calculate()" class="fee-input custom-fee font-bold"></div>
+                    <div class="grid grid-cols-2 gap-x-4"><input type="text" placeholder="Fee Name" class="fee-input text-[11px]"><input type="number" oninput="calculate()" class="fee-input custom-fee font-bold"></div>
+                </div>
+            </section>
+        </div>
+
+        <div class="lg:col-span-7 space-y-6">
+            <div class="bg-white p-6 rounded-3xl border-2 border-indigo-100 shadow-sm">
+                <h3 class="font-bold text-xl mb-4 text-[#001f3f] flex justify-between items-center">
+                    Monthly Payment Breakdown <span id="monthlyPITI" class="text-3xl font-black text-indigo-600">$0</span>
+                </h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                    <div class="space-y-3">
+                        <div class="flex justify-between text-sm border-b pb-1"><span>Principal & Interest</span><b id="mPI">$0</b></div>
+                        <div class="flex justify-between text-sm border-b pb-1"><span>Property Taxes</span><b id="mTaxes">$0</b></div>
+                        <div class="flex justify-between text-sm border-b pb-1"><span>Hazard Insurance</span><b id="mInsurance">$0</b></div>
+                        <div class="flex justify-between items-center text-sm text-amber-600 bg-amber-50/50 p-1 rounded">
+                            <span>MIP / PMI</span>
+                            <div class="flex items-center font-bold">$&nbsp;<input type="number" id="mPMI" value="0" oninput="calculate(false)" class="w-20 bg-transparent text-right border-b-2 border-amber-300 outline-none"></div>
+                        </div>
+                    </div>
+                    <div class="h-40"><canvas id="pitiChart"></canvas></div>
+                </div>
+            </div>
+
+            <div class="bg-emerald-900 p-6 rounded-3xl shadow-lg text-white">
+                <div class="flex justify-between items-center">
+                    <div>
+                        <h3 class="font-bold text-lg text-white">Annual Percentage Rate (APR)</h3>
+                        <p class="text-xs text-emerald-300">Annual cost of loan including fees</p>
+                    </div>
+                    <div class="text-right">
+                        <p id="aprDisplay" class="text-4xl font-black text-emerald-400">--%</p>
+                        <button onclick="calculateAPR()" class="no-print mt-2 bg-emerald-500 hover:bg-emerald-400 text-white text-[10px] font-bold py-1 px-4 rounded-full transition-all">CALCULATE APR</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <section class="bg-emerald-50 p-6 rounded-2xl border border-emerald-100">
+                    <h3 class="font-bold text-sm mb-4 text-emerald-800 uppercase tracking-widest">Prepaids & Escrows</h3>
+                    <div class="space-y-3">
+                        <div class="flex justify-between items-center"><span class="text-xs font-semibold">Days Interest</span><input type="number" id="prepaidDays" value="15" oninput="calculate()" class="w-16 p-1 rounded border text-right"></div>
+                        <div class="flex justify-between items-center"><span class="text-xs font-semibold">Months Insurance</span><input type="number" id="escrowIns" value="14" oninput="calculate()" class="w-16 p-1 rounded border text-right"></div>
+                        <div class="flex justify-between items-center"><span class="text-xs font-semibold">Months Taxes</span><input type="number" id="escrowTax" value="6" oninput="calculate()" class="w-16 p-1 rounded border text-right"></div>
+                    </div>
+                </section>
+                <section class="bg-rose-50 p-6 rounded-2xl border border-rose-100">
+                    <h3 class="font-bold text-sm mb-2 text-rose-800 uppercase tracking-widest">Seller Credit</h3>
+                    <input type="number" id="sellerCredit" value="0" oninput="calculate()" class="w-full bg-white border border-rose-200 p-3 rounded-xl font-bold text-rose-700">
+                </section>
+            </div>
+
+            <div class="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm space-y-4">
+                <h4 class="font-bold text-slate-400 uppercase text-xs tracking-widest">Cash to Close Breakdown</h4>
+                <div class="grid grid-cols-2 gap-x-8 gap-y-2">
+                    <div class="flex justify-between text-sm"><span>Down Payment</span><b id="dispDown">$0</b></div>
+                    <div class="flex justify-between text-sm"><span>Lender & Title Fees</span><b id="dispFixedCC">$0</b></div>
+                    <div class="flex justify-between text-sm text-indigo-600 font-bold"><span>Discount Points</span><b id="dispPoints">$0</b></div>
+                    <div class="flex justify-between text-sm text-indigo-600"><span>Prepaid Interest</span><b id="dispPreInterest">$0</b></div>
+                    <div class="flex justify-between text-sm text-indigo-600"><span>Escrow Deposits</span><b id="dispEscrows">$0</b></div>
+                    <div class="flex justify-between text-sm text-rose-500 font-bold border-t pt-2"><span>Seller Credit</span><b id="dispCredit">-$0</b></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let pitiChart;
+let downPaymentMode = 'percent';
+
+function getVal(id) {
+    const el = document.getElementById(id);
+    if (!el) return 0;
+    const val = parseFloat(el.value);
+    return isNaN(val) ? 0 : val;
+}
+
+function handleHomePriceChange() {
+    updateTaxFromPercent();
+    updateInsFromPercent();
+    const price = getVal('homePrice');
+    const totalEscrow = price * 0.0050;
+    document.getElementById('feeEscrowBase').value = Math.round(totalEscrow / 2);
+    calculate(true);
+}
+
+function updateTaxFromPercent() {
+    const price = getVal('homePrice');
+    const rate = getVal('taxRatePercent');
+    document.getElementById('taxDollar').value = Math.round(price * (rate / 100));
+    calculate();
+}
+
+function updateTaxFromDollar() {
+    const price = getVal('homePrice');
+    const dollar = getVal('taxDollar');
+    if (price > 0) document.getElementById('taxRatePercent').value = ((dollar / price) * 100).toFixed(2);
+    calculate();
+}
+
+function updateInsFromPercent() {
+    const price = getVal('homePrice');
+    const rate = getVal('insRatePercent');
+    document.getElementById('annualIns').value = Math.round(price * (rate / 100));
+    calculate();
+}
+
+function updateInsFromDollar() {
+    const price = getVal('homePrice');
+    const dollar = getVal('annualIns');
+    if (price > 0) document.getElementById('insRatePercent').value = ((dollar / price) * 100).toFixed(2);
+    calculate();
+}
+
+function updateLoanTypeDefaults() {
+    const loanType = document.getElementById('loanType').value;
+    const govInput = document.getElementById('govFeePercent');
+    const downInput = document.getElementById('downPaymentValue');
+    const feeNameLabel = document.getElementById('sumFeeName');
+        
+    if (loanType === 'fha') { govInput.value = 1.75; downInput.value = 3.5; feeNameLabel.innerText = "FHA UFMIP (Financed)"; }
+    else if (loanType === 'va') { govInput.value = 2.15; downInput.value = 0; feeNameLabel.innerText = "VA Funding Fee (Financed)"; }
+    else { govInput.value = 0; downInput.value = 20; feeNameLabel.innerText = "Financed Fees"; }
+    calculate(true);
+}
+
+function toggleDownType(type) {
+    downPaymentMode = type;
+    document.getElementById('btnDownDollar').classList.toggle('bg-white', type === 'dollar');
+    document.getElementById('btnDownPercent').classList.toggle('bg-white', type === 'percent');
+    calculate(true);
+}
+
+function calculate(updatePMI = false) {
+    try {
+        const price = getVal('homePrice');
+        const totalEscrow = price * 0.0050;
+        document.getElementById('feeEscrowBase').value = Math.round(totalEscrow / 2);
+
+        const downInput = getVal('downPaymentValue');
+        let downDollar = (downPaymentMode === 'percent') ? price * (downInput / 100) : downInput;
+        const downPercent = (price > 0) ? (downDollar / price) * 100 : 0;
+                
+        const baseLoan = Math.max(0, price - downDollar);
+        const govFeeDollar = baseLoan * (getVal('govFeePercent') / 100);
+        const totalLoan = baseLoan + govFeeDollar;
+                
+        document.getElementById('sumBaseLoan').innerText = `$${Math.round(baseLoan).toLocaleString()}`;
+        document.getElementById('sumFeeDollar').innerText = `+$${Math.round(govFeeDollar).toLocaleString()}`;
+        document.getElementById('sumTotalLoan').innerText = `$${Math.round(totalLoan).toLocaleString()}`;
+
+        const rate = getVal('interestRate') / 100;
+        const taxMonthly = getVal('taxDollar') / 12;
+        const insMonthly = getVal('annualIns') / 12;
+
+        if (updatePMI) {
+            let pmi = 0;
+            const type = document.getElementById('loanType').value;
+            if (type === 'fha') pmi = (totalLoan * 0.0055) / 12;
+            else if (type === 'conventional' && downPercent < 20) pmi = (totalLoan * 0.005) / 12;
+            document.getElementById('mPMI').value = Math.round(pmi);
+        }
+
+        const r = rate / 12;
+        const n = getVal('loanTermYears') * 12;
+        let pi = (r === 0) ? (totalLoan / n) : totalLoan * (r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
+
+        const lenderFees = ['feeUnderwriting','feeAppraisal','feeCredit','feeProcessing','feeDoc'].reduce((s, id) => s + getVal(id), 0);
+        
+        let customTotal = 0;
+        document.querySelectorAll('.custom-fee').forEach(el => {
+            const val = parseFloat(el.value);
+            if (!isNaN(val)) customTotal += val;
+        });
+
+        const titleFees = ['feeTitlePolicy','feeEscrowBase','feeSignUp','feeTaxService','feeFlood','feeEndorse','feeSubEscrow','feeRecording'].reduce((s, id) => s + getVal(id), 0) + customTotal;
+        const pointsDollar = totalLoan * (getVal('discountPoints') / 100);
+
+        const escrows = (insMonthly * getVal('escrowIns')) + (taxMonthly * getVal('escrowTax'));
+        const prepayInt = ((totalLoan * rate) / 365) * getVal('prepaidDays');
+        const sCredit = getVal('sellerCredit');
+        
+        const cashToClose = downDollar + lenderFees + titleFees + pointsDollar + escrows + prepayInt - sCredit;
+
+        document.getElementById('totalCashRequired').innerText = `$${Math.round(Math.max(0, cashToClose)).toLocaleString()}`;
+        document.getElementById('monthlyPITI').innerText = `$${Math.round(pi + taxMonthly + insMonthly + getVal('mPMI')).toLocaleString()}`;
+        document.getElementById('mPI').innerText = `$${Math.round(pi).toLocaleString()}`;
+        document.getElementById('mTaxes').innerText = `$${Math.round(taxMonthly).toLocaleString()}`;
+        document.getElementById('mInsurance').innerText = `$${Math.round(insMonthly).toLocaleString()}`;
+
+        document.getElementById('dispDown').innerText = `$${Math.round(downDollar).toLocaleString()}`;
+        document.getElementById('dispFixedCC').innerText = `$${Math.round(lenderFees + titleFees).toLocaleString()}`;
+        document.getElementById('dispPoints').innerText = `$${Math.round(pointsDollar).toLocaleString()}`;
+        document.getElementById('dispPreInterest').innerText = `$${Math.round(prepayInt).toLocaleString()}`;
+        document.getElementById('dispEscrows').innerText = `$${Math.round(escrows).toLocaleString()}`;
+        document.getElementById('dispCredit').innerText = `-$${Math.round(sCredit).toLocaleString()}`;
+
+        updateChart(pi, taxMonthly, insMonthly, getVal('mPMI'));
+    } catch (e) { console.error(e); }
+}
+
+function calculateAPR() {
+    const loanAmount = parseFloat(document.getElementById('sumTotalLoan').innerText.replace(/[^0-9.-]+/g,""));
+    const n = getVal('loanTermYears') * 12;
+    const monthlyPI = parseFloat(document.getElementById('mPI').innerText.replace(/[^0-9.-]+/g,""));
+    const lenderFees = ['feeUnderwriting','feeAppraisal','feeCredit','feeProcessing','feeDoc'].reduce((s, id) => s + getVal(id), 0);
+    const pointsDollar = loanAmount * (getVal('discountPoints') / 100);
+    const amountFinanced = loanAmount - (lenderFees + pointsDollar);
+    let guess = getVal('interestRate') / 100 / 12;
+    if (guess <= 0) guess = 0.005;
+    for (let i = 0; i < 20; i++) {
+        let t1 = Math.pow(1 + guess, n);
+        let f = (monthlyPI / guess) * (1 - (1 / t1)) - amountFinanced;
+        let df = monthlyPI * ( (1/Math.pow(guess,2)) * ( (1/t1) - 1) + (n / (guess * Math.pow(1+guess, n+1))) );
+        guess = guess - f / df;
+    }
+    document.getElementById('aprDisplay').innerText = (guess * 12 * 100).toFixed(3) + '%';
+}
+
+function updateChart(pi, t, ins, pmi) {
+    if (pitiChart) pitiChart.destroy();
+    pitiChart = new Chart(document.getElementById('pitiChart').getContext('2d'), {
+        type: 'doughnut',
+        data: { labels: ['P&I', 'Tax', 'Ins', 'PMI'], datasets: [{ data: [pi, t, ins, pmi], backgroundColor: ['#001f3f', '#4f46e5', '#818cf8', '#fbbf24'], borderWidth: 0 }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+    });
+}
+
+function saveToFile() {
+    const data = {};
+    document.querySelectorAll('input, select').forEach(el => { if (el.id && el.id !== 'fileInput') data[el.id] = el.value; });
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Mortgage-Estimate.json`;
+    a.click();
+}
+
+function loadFromFile(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        const data = JSON.parse(e.target.result);
+        for (const id in data) { const el = document.getElementById(id); if (el) el.value = data[id]; }
+        calculate(false);
+    };
+    reader.readAsText(file);
+}
+
+function downloadPDF() {
+    const element = document.getElementById('report-content');
+    html2pdf().set({ margin: 0.2, filename: 'Mortgage-Analysis.pdf', html2canvas: { scale: 2 }, jsPDF: { unit: 'in', format: 'letter' } }).from(element).save();
+}
+
+window.onload = () => { handleHomePriceChange(); updateLoanTypeDefaults(); };
+</script>
+</body>
+</html>
